@@ -1,0 +1,6 @@
+
+User-agent: *
+Allow: /
+
+Sitemap: https://pxul-psi.vercel.app/sitemap.xml
+
