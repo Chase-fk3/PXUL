@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -239,7 +240,6 @@ footer{padding:30px 8%;text-align:center;color:var(--muted);background:#03050a;b
 
 <footer><p>© <span id="year"></span> NEXYTRON — ALL RIGHTS RESERVED</p></footer>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 /* ---------- Loader ---------- */
 const loader = document.getElementById('loader');
@@ -325,52 +325,149 @@ document.querySelectorAll('[data-tilt]').forEach(card=>{
   card.addEventListener('mouseleave', ()=>{ card.style.transform = ''; });
 });
 
-/* ---------- Three.js particle field ---------- */
+/* ---------- Optimised Three.js particle field ---------- */
 (function(){
   const canvas = document.getElementById('hero-canvas');
-  if(!window.THREE){ canvas.style.display='none'; return; }
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
-  camera.position.z = 30;
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha:true, antialias:true });
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  if(!canvas) return;
 
-  const count = 1400;
-  const positions = new Float32Array(count*3);
-  const colors = new Float32Array(count*3);
-  const cA = new THREE.Color(0x39a9ff), cB = new THREE.Color(0x7b5cff), cC = new THREE.Color(0x00ffd0);
-  for(let i=0;i<count;i++){
-    positions[i*3]   = (Math.random()-0.5) * 80;
-    positions[i*3+1] = (Math.random()-0.5) * 60;
-    positions[i*3+2] = (Math.random()-0.5) * 40;
-    const c = [cA,cB,cC][Math.floor(Math.random()*3)];
-    colors[i*3]=c.r; colors[i*3+1]=c.g; colors[i*3+2]=c.b;
+  function loadThree(){
+    const script = document.createElement('script');
+    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+    script.async = true;
+    script.onload = initParticles;
+    script.onerror = () => { canvas.style.display = 'none'; };
+    document.head.appendChild(script);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions,3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors,3));
-  const mat = new THREE.PointsMaterial({ size:0.35, vertexColors:true, transparent:true, opacity:0.75, blending:THREE.AdditiveBlending, depthWrite:false });
-  const points = new THREE.Points(geo, mat);
-  scene.add(points);
 
-  let px=0, py=0, tx=0, ty=0;
-  window.addEventListener('mousemove', e=>{ tx = (e.clientX/window.innerWidth - 0.5) * 0.6; ty = (e.clientY/window.innerHeight - 0.5) * 0.6; });
-  let t = 0;
-  function animate(){
-    requestAnimationFrame(animate);
-    t += 0.001;
-    px += (tx - px) * 0.03; py += (ty - py) * 0.03;
-    points.rotation.y = px + t;
-    points.rotation.x = py + Math.sin(t*0.7)*0.1;
-    points.position.z = Math.sin(t*0.5) * 2;
-    renderer.render(scene, camera);
-  }
-  animate();
+  function initParticles(){
+    if(!window.THREE) return;
 
-  window.addEventListener('resize', ()=>{
-    camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(
+      75, window.innerWidth/window.innerHeight, 0.1, 1000
+    );
+
+    camera.position.z = 30;
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: true,
+      antialias: false
+    });
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const mobile = window.matchMedia('(max-width: 650px)').matches;
+    const count = mobile ? 350 : 750;
+
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+
+    const cA = new THREE.Color(0x39a9ff);
+    const cB = new THREE.Color(0x7b5cff);
+    const cC = new THREE.Color(0x00ffd0);
+    const palette = [cA,cB,cC];
+
+    for(let i=0;i<count;i++){
+      positions[i*3] = (Math.random()-0.5)*80;
+      positions[i*3+1] = (Math.random()-0.5)*60;
+      positions[i*3+2] = (Math.random()-0.5)*40;
+
+      const c = palette[Math.floor(Math.random()*3)];
+      colors[i*3] = c.r;
+      colors[i*3+1] = c.g;
+      colors[i*3+2] = c.b;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.BufferAttribute(positions,3));
+    geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+
+    const mat = new THREE.PointsMaterial({
+      size:0.35,
+      vertexColors:true,
+      transparent:true,
+      opacity:0.75,
+      blending:THREE.AdditiveBlending,
+      depthWrite:false
+    });
+
+    const points = new THREE.Points(geo,mat);
+    scene.add(points);
+
+    let px=0,py=0,tx=0,ty=0,t=0;
+    let lastFrame=0;
+    let animationId=null;
+
+    window.addEventListener('mousemove',e=>{
+      tx=(e.clientX/window.innerWidth-0.5)*0.6;
+      ty=(e.clientY/window.innerHeight-0.5)*0.6;
+    },{passive:true});
+
+    const reducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+
+    function animate(now){
+      animationId=null;
+
+      if(document.hidden) return;
+
+      if(now-lastFrame<33){
+        animationId=requestAnimationFrame(animate);
+        return;
+      }
+
+      lastFrame=now;
+      px+=(tx-px)*0.03;
+      py+=(ty-py)*0.03;
+      t+=0.001;
+
+      points.rotation.y=px+t;
+      points.rotation.x=py+Math.sin(t*0.7)*0.1;
+      points.position.z=Math.sin(t*0.5)*2;
+
+      renderer.render(scene,camera);
+      animationId=requestAnimationFrame(animate);
+    }
+
+    function startAnimation(){
+      if(!reducedMotion && !document.hidden && animationId===null){
+        animationId=requestAnimationFrame(animate);
+      }
+    }
+
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){
+        if(animationId!==null){
+          cancelAnimationFrame(animationId);
+          animationId=null;
+        }
+      }else{
+        startAnimation();
+      }
+    });
+
+    window.addEventListener('resize',()=>{
+      camera.aspect=window.innerWidth/window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth,window.innerHeight);
+    });
+
+    if(reducedMotion){
+      renderer.render(scene,camera);
+    }else{
+      startAnimation();
+    }
+  }
+
+  window.addEventListener('load',()=>{
+    if('requestIdleCallback' in window){
+      requestIdleCallback(loadThree,{timeout:2000});
+    }else{
+      setTimeout(loadThree,1000);
+    }
   });
 })();
 
